@@ -225,6 +225,36 @@ class ContentAddressedCheckpointStore:
         return load_checkpoint(blob_path)
 
 
+    def prune_manifests(self, episode_id: str, *, keep_last: int = 2) -> list[Path]:
+        if keep_last < 0:
+            raise ValueError("keep_last must be non-negative")
+        manifests = self.list_manifests(episode_id)
+        if not manifests:
+            return []
+
+        protected_paths: set[str] = set()
+        pointer_path = self.pointers_dir / f"{episode_id}.json"
+        if pointer_path.exists():
+            ptr_raw = json.loads(pointer_path.read_text(encoding="utf-8"))
+            ptr_manifest = ptr_raw.get("manifest_path")
+            if isinstance(ptr_manifest, str) and ptr_manifest:
+                protected_paths.add(ptr_manifest)
+
+        kept_recent = manifests[-keep_last:] if keep_last > 0 else []
+        for m in kept_recent:
+            protected_paths.add(m.manifest_path)
+
+        removed: list[Path] = []
+        for m in manifests:
+            if m.manifest_path not in protected_paths:
+                m_path = Path(m.manifest_path)
+                if m_path.exists():
+                    m_path.unlink()
+                    removed.append(m_path)
+        removed.sort()
+        return removed
+
+
     def prune_unreferenced_blobs(self) -> list[Path]:
         referenced: set[str] = set()
         for path in self.manifests_dir.glob("*/*.json"):

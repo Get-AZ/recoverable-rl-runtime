@@ -148,3 +148,22 @@ def test_prune_unreferenced_blobs_preserves_referenced_blobs(tmp_path: Path) -> 
     assert not orphan_path.exists()
     assert (tmp_path / "blobs" / f"{p1.blob_digest}.json").exists()
     assert (tmp_path / "blobs" / f"{p2.blob_digest}.json").exists()
+def test_prune_manifests_retains_active_pointer_and_enables_blob_gc(tmp_path: Path) -> None:
+    store = ContentAddressedCheckpointStore(tmp_path)
+    c1 = _ckpt(step_count=1, reward=0.1)
+    c2 = _ckpt(step_count=2, reward=0.2)
+    c3 = _ckpt(step_count=3, reward=0.3)
+
+    store.put_checkpoint("ep-ret", c1)
+    store.put_checkpoint("ep-ret", c2)
+    p3 = store.put_checkpoint("ep-ret", c3)
+
+    # Roll back latest pointer to step 1 while pruning so only step 1 (pointer) and step 3 (keep_last=1) remain.
+    store.rollback_to("ep-ret", step_count=1, lease_epoch=0)
+    removed_manifests = store.prune_manifests("ep-ret", keep_last=1)
+    assert len(removed_manifests) == 1
+    assert [m.step_count for m in store.list_manifests("ep-ret")] == [1, 3]
+
+    pruned_blobs = store.prune_unreferenced_blobs()
+    assert tmp_path / "blobs" / f"{p3.blob_digest}.json" not in pruned_blobs or len(pruned_blobs) == 1
+    assert store.load_latest("ep-ret").step_count == 1
