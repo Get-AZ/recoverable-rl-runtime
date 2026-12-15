@@ -259,6 +259,15 @@ class ContentAddressedCheckpointStore:
         return removed
 
 
+    def _known_episodes(self) -> list[str]:
+        eps: set[str] = set()
+        if self.pointers_dir.exists():
+            for p in self.pointers_dir.glob("*.json"):
+                eps.add(p.stem)
+        if not eps:
+            eps.add("global")
+        return sorted(eps)
+
     def prune_unreferenced_blobs(self) -> list[Path]:
         referenced: set[str] = set()
         for path in self.manifests_dir.glob("*/*.json"):
@@ -277,6 +286,9 @@ class ContentAddressedCheckpointStore:
             if blob_path.stem not in referenced:
                 blob_path.unlink()
                 removed.append(blob_path)
+        if self.coordinator is not None and removed:
+            for ep_id in self._known_episodes():
+                self.coordinator.record_event(ep_id, "prune_blobs", owner_id=None, lease_epoch=0, now=0.0, detail=f"removed={len(removed)}")
         return removed
 
 

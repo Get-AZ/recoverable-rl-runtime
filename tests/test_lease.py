@@ -85,3 +85,20 @@ def test_prune_manifests_records_lease_audit_event(tmp_path) -> None:
     assert len(removed) == 2
     actions = [e.action for e in coord.events("ep-audit-prune")]
     assert "prune_manifests" in actions
+def test_prune_blobs_records_lease_audit_event(tmp_path) -> None:
+    from dataclasses import replace
+    from rl_runtime.store import ContentAddressedCheckpointStore, make_test_checkpoint
+
+    coord = LeaseCoordinator(default_ttl_seconds=5.0)
+    store = ContentAddressedCheckpointStore(tmp_path, coordinator=coord)
+    lease = coord.acquire("ep-audit-gc", "w1", now=10.0)
+    c1 = make_test_checkpoint(1)
+    c2 = replace(make_test_checkpoint(2), episode_reward=9.75, env_state={"pos": [3, 3], "steps": 2})
+    store.put_checkpoint("ep-audit-gc", c1, owner_id="w1", lease_epoch=lease.lease_epoch, now=10.1)
+    store.put_checkpoint("ep-audit-gc", c2, owner_id="w1", lease_epoch=lease.lease_epoch, now=10.2)
+    store.rollback_to("ep-audit-gc", step_count=1, lease_epoch=lease.lease_epoch, owner_id="w1", active_epoch=lease.lease_epoch, now=10.3)
+    store.prune_manifests("ep-audit-gc", keep_last=0)
+    pruned = store.prune_unreferenced_blobs()
+    assert len(pruned) >= 1
+    actions = [e.action for e in coord.events("ep-audit-gc")]
+    assert "prune_blobs" in actions
