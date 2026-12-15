@@ -64,3 +64,72 @@ def test_checkpoint_every_and_resume(tmp_path: Path) -> None:
     assert resumed_outcome.steps_executed == 4
     assert resumed_outcome.last_observation == full_outcome.last_observation
     assert resumed_outcome.total_reward == pytest.approx(full_outcome.total_reward)
+
+
+class _FlakyStepEnv(GridNavEnv):
+    def __init__(self, fail_times: int) -> None:
+        super().__init__(width=4, height=4, max_steps=10, slip_prob=0.0)
+        self.fail_times = fail_times
+        self.calls = 0
+
+    def step(self, action: str):
+        self.calls += 1
+        if self.calls <= self.fail_times:
+            from rl_runtime.errors import InfraError
+
+            raise InfraError("simulated worker drop")
+        return super().step(action)
+
+
+def test_infra_error_exhausted_raises_without_advancing() -> None:
+    from rl_runtime.errors import InfraError
+
+    env = _FlakyStepEnv(fail_times=3)
+    runner = EpisodeRunner(env, max_infra_retries=2)
+    with pytest.raises(InfraError):
+        runner.run(["RIGHT", "DOWN"], seed=7)
+    assert env.calls == 3
+
+
+def test_corrupt_checkpoint_raises_checkpoint_error(tmp_path: Path) -> None:
+    from rl_runtime.errors import CheckpointError
+
+    ckpt_path = tmp_path / "tampered.json"
+    env = GridNavEnv(width=4, height=4, max_steps=10, slip_prob=0.0)
+    runner = EpisodeRunner(env, checkpoint_dir=tmp_path, checkpoint_every=1)
+    outcome = runner.run(["RIGHT"], seed=5)
+    assert outcome.last_checkpoint_path is not None
+
+    raw = outcome.last_checkpoint_path.read_text(encoding="utf-8")
+    ckpt_path.write_text(raw.replace("\"step_count\": 1", "\"step_count\": 99"), encoding="utf-8")
+
+    with pytest.raises(CheckpointError):
+        EpisodeRunner(GridNavEnv(width=4, height=4, max_steps=10, slip_prob=0.0)).run(
+            ["DOWN"],
+            resume_from=ckpt_path,
+        )
+
+
+def test_stochastic_slip_checkpoint_resume_matches_full_run(tmp_path: Path) -> None:
+    actions = ["RIGHT", "RIGHT", "DOWN", "DOWN", "LEFT"]
+    seed = 42
+
+    full_outcome = EpisodeRunner(
+        GridNavEnv(width=5, height=5, max_steps=10, slip_prob=0.35)
+    ).run(actions, seed=seed)
+
+    first = EpisodeRunner(
+        GridNavEnv(width=5, height=5, max_steps=10, slip_prob=0.35),
+        checkpoint_dir=tmp_path,
+        checkpoint_every=1,
+    ).run(actions[:2], seed=seed)
+
+    resumed = EpisodeRunner(
+        GridNavEnv(width=5, height=5, max_steps=10, slip_prob=0.35),
+        checkpoint_dir=tmp_path,
+        checkpoint_every=1,
+    ).run(actions[2:], resume_from=first.last_checkpoint_path)
+
+    assert resumed.steps_executed == full_outcome.steps_executed
+    assert resumed.last_observation == full_outcome.last_observation
+    assert resumed.total_reward == pytest.approx(full_outcome.total_reward)
