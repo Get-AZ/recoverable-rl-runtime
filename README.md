@@ -19,3 +19,9 @@ Run from `C:\Users\hiw\Desktop\recoverable-rl-runtime` inside `.venv`:
 - `src/rl_runtime/envs/inventory_coord.py` - Two-agent (`picker` / `allocator`) inventory coordination.
 - `docs/api-and-replay-guarantees.md` - SDK contracts, replay provenance, and failure rules.
 - `tests/` - Tests for environments, failure taxonomy, and forced-restart replay.\n
+
+## Distributed Coordination & Content-Addressed Checkpoints
+
+- **LeaseCoordinator (`rl_runtime.lease`):** Tracks per-episode `EpisodeLease` ownership with monotonic `lease_epoch` fencing tokens, heartbeat renewals, TTL expiry checks, and stale-holder rejection.
+- **ContentAddressedCheckpointStore (`rl_runtime.store`):** Stores canonical checkpoint blobs under `blobs/<sha256>.json`, immutable step manifests under `manifests/<episode_id>/`, and fenced latest pointers under `pointers/<episode_id>.json`, supporting `list_manifests`, `load_manifest`, and `rollback_to`.
+- **FencedEpisodeRunner (`rl_runtime.fenced_runner`):** Runs episodes under lease heartbeats, commits checkpoints through `ContentAddressedCheckpointStore`, and resumes from `load_latest` after lease takeover.

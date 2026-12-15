@@ -21,3 +21,9 @@
 | **Task Outcome** | `terminated=True` or `truncated=True` | Goal reached, stock exhausted, or step limit hit. | Valid episode outcome (`win`, `loss`, or horizon bound). |
 | **Checkpoint / Restore Error** | `CheckpointError` | Missing file, bad JSON, schema or checksum mismatch. | Fail loudly on load/resume; never restore corrupt state. |
 | **Contract Violation** | `InvalidObservationError` | `None` obs, non-finite/non-numeric reward, or validator fail. | Fail immediately; indicates an SDK or environment contract bug. |\n
+
+## Lease Fencing, Manifests, and Takeover Guarantees
+
+1. **Monotonic `lease_epoch` Fencing:** Taking over an expired lease increments `lease_epoch`; commits or store writes carrying a stale `owner_id` or older `lease_epoch` raise `CheckpointError`.
+2. **TTL & Heartbeat Enforcement:** Advancing simulated time (`now`) past `heartbeat_at + lease_ttl_seconds` expires the lease and rejects subsequent commits until renewed or re-acquired.
+3. **Content-Addressed Deduplication & Fenced Rollback:** Identical serialized checkpoints share one SHA-256 blob, while `rollback_to` validates lease authority and blob integrity before atomically advancing the episode `latest` pointer.
