@@ -27,3 +27,9 @@
 1. **Monotonic `lease_epoch` Fencing:** Taking over an expired lease increments `lease_epoch`; commits or store writes carrying a stale `owner_id` or older `lease_epoch` raise `CheckpointError`.
 2. **TTL & Heartbeat Enforcement:** Advancing simulated time (`now`) past `heartbeat_at + lease_ttl_seconds` expires the lease and rejects subsequent commits until renewed or re-acquired.
 3. **Content-Addressed Deduplication & Fenced Rollback:** Identical serialized checkpoints share one SHA-256 blob, while `rollback_to` validates lease authority and blob integrity before atomically advancing the episode `latest` pointer.
+
+## Retention, Garbage Collection, and Audit Guarantees
+
+1. **Pointer-Safe Manifest Pruning:** `prune_manifests` always retains the manifest referenced by `pointers/<episode_id>.json` alongside the newest `keep_last` manifests.
+2. **Reference-Preserving Blob GC:** `prune_unreferenced_blobs` scans all remaining manifests and episode pointers and removes only blobs absent from that live digest set.
+3. **Audit Trail Ordering:** `LeaseCoordinator.events()` preserves append order per episode so test suites and operators can inspect epoch transitions and recovery actions.

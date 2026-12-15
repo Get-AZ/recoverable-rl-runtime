@@ -25,3 +25,9 @@ Run from `C:\Users\hiw\Desktop\recoverable-rl-runtime` inside `.venv`:
 - **LeaseCoordinator (`rl_runtime.lease`):** Tracks per-episode `EpisodeLease` ownership with monotonic `lease_epoch` fencing tokens, heartbeat renewals, TTL expiry checks, and stale-holder rejection.
 - **ContentAddressedCheckpointStore (`rl_runtime.store`):** Stores canonical checkpoint blobs under `blobs/<sha256>.json`, immutable step manifests under `manifests/<episode_id>/`, and fenced latest pointers under `pointers/<episode_id>.json`, supporting `list_manifests`, `load_manifest`, and `rollback_to`.
 - **FencedEpisodeRunner (`rl_runtime.fenced_runner`):** Runs episodes under lease heartbeats, commits checkpoints through `ContentAddressedCheckpointStore`, and resumes from `load_latest` after lease takeover.
+
+## Retention Pruning, Garbage Collection, Audit Log & CI
+
+- **Manifest retention & blob GC (`ContentAddressedCheckpointStore`):** `prune_manifests(episode_id, keep_last=...)` trims older manifests while keeping active `latest` pointer targets intact; `prune_unreferenced_blobs()` deletes unreferenced blobs under `blobs/`.
+- **Lease audit history (`LeaseCoordinator`):** `events(episode_id=...)` and `record_event(...)` track `LeaseAuditEvent` records across lease acquisitions, renewals, rollbacks, and custom actions.
+- **Continuous integration (`.github/workflows/ci.yml`):** Runs `pytest -q` on pushes and pull requests to `master` across Python `3.11`, `3.12`, and `3.13`.
