@@ -93,3 +93,44 @@ def test_inventory_coord_fenced_takeover_parity(tmp_path: Path) -> None:
     assert resumed.steps_executed == full.steps_executed
     assert resumed.last_observation == full.last_observation
     assert resumed.total_reward == pytest.approx(full.total_reward)
+def test_fenced_takeover_rollback_and_resume_parity(tmp_path: Path) -> None:
+    actions = ["RIGHT", "DOWN", "RIGHT", "DOWN"]
+    seed = 41
+
+    expected_full = EpisodeRunner(GridNavEnv(width=4, height=4, max_steps=10, slip_prob=0.0)).run(
+        actions,
+        seed=seed,
+    )
+
+    coord = LeaseCoordinator(default_ttl_seconds=5.0)
+    store = ContentAddressedCheckpointStore(tmp_path, coordinator=coord)
+
+    w1 = FencedEpisodeRunner(
+        GridNavEnv(width=4, height=4, max_steps=10, slip_prob=0.0),
+        coordinator=coord,
+        store=store,
+        checkpoint_every=1,
+    )
+    w1.run_fenced("ep-rb-resume", "worker-1", actions[:2], seed=seed, now=10.0)
+
+    # Acquire after TTL expiry to advance epoch to 2, roll back latest pointer to step 1, then resume.
+    lease_w2 = coord.acquire("ep-rb-resume", "worker-2", now=16.0)
+    store.rollback_to(
+        "ep-rb-resume",
+        step_count=1,
+        lease_epoch=1,
+        owner_id="worker-2",
+        active_epoch=lease_w2.lease_epoch,
+        now=16.0,
+    )
+    # Advance past 5.0s TTL from 16.0 so run_fenced acquires at epoch 3 without a release method.
+    w2 = FencedEpisodeRunner(
+        GridNavEnv(width=4, height=4, max_steps=10, slip_prob=0.0),
+        coordinator=coord,
+        store=store,
+        checkpoint_every=1,
+    )
+    resumed = w2.run_fenced("ep-rb-resume", "worker-2", actions[1:], seed=seed, resume_latest=True, now=22.0)
+    assert resumed.steps_executed == expected_full.steps_executed
+    assert resumed.last_observation == expected_full.last_observation
+    assert resumed.total_reward == pytest.approx(expected_full.total_reward)
