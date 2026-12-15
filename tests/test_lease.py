@@ -60,3 +60,15 @@ def test_lease_coordinator_records_audit_events() -> None:
     assert [e.episode_id for e in evs] == ["ep-audit"] * len(evs)
     assert evs[-1].action == "rollback"
     assert evs[-1].lease_epoch == 2
+def test_rollback_records_lease_audit_event(tmp_path) -> None:
+    from rl_runtime.store import ContentAddressedCheckpointStore, make_test_checkpoint
+
+    coord = LeaseCoordinator(default_ttl_seconds=5.0)
+    store = ContentAddressedCheckpointStore(tmp_path, coordinator=coord)
+    l1 = coord.acquire("ep-audit-rb", "w1", now=10.0)
+    store.put_checkpoint("ep-audit-rb", make_test_checkpoint(1), owner_id="w1", lease_epoch=l1.lease_epoch, now=10.5)
+    store.put_checkpoint("ep-audit-rb", make_test_checkpoint(2), owner_id="w1", lease_epoch=l1.lease_epoch, now=11.0)
+    l2 = coord.acquire("ep-audit-rb", "w2", now=16.0)
+    store.rollback_to("ep-audit-rb", step_count=1, lease_epoch=l1.lease_epoch, owner_id="w2", active_epoch=l2.lease_epoch, now=16.5)
+    actions = [e.action for e in coord.events("ep-audit-rb")]
+    assert "rollback" in actions

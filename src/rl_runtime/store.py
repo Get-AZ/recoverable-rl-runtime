@@ -209,6 +209,8 @@ class ContentAddressedCheckpointStore:
             manifest_path=manifest.manifest_path,
         )
         self._write_pointer(pointer)
+        if self.coordinator is not None:
+            self.coordinator.record_event(episode_id, "rollback", owner_id=owner_id, lease_epoch=active_epoch if active_epoch is not None else lease_epoch, now=0.0 if now is None else now, detail=f"step={step_count}")
         return pointer
 
     def load_latest(self, episode_id: str) -> Checkpoint:
