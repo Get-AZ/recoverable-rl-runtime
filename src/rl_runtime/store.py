@@ -225,6 +225,27 @@ class ContentAddressedCheckpointStore:
         return load_checkpoint(blob_path)
 
 
+    def prune_unreferenced_blobs(self) -> list[Path]:
+        referenced: set[str] = set()
+        for path in self.manifests_dir.glob("*/*.json"):
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            digest = raw.get("blob_digest")
+            if isinstance(digest, str) and digest:
+                referenced.add(digest)
+        for path in self.pointers_dir.glob("*.json"):
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            digest = raw.get("blob_digest")
+            if isinstance(digest, str) and digest:
+                referenced.add(digest)
+
+        removed: list[Path] = []
+        for blob_path in sorted(self.blobs_dir.glob("*.json")):
+            if blob_path.stem not in referenced:
+                blob_path.unlink()
+                removed.append(blob_path)
+        return removed
+
+
 def make_test_checkpoint(step_count: int, reward: float = 0.25) -> Checkpoint:
     return build_checkpoint(
         env_id="grid_nav_v1",

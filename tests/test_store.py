@@ -131,3 +131,20 @@ def test_multi_episode_pointer_and_manifest_isolation(tmp_path: Path) -> None:
     assert [m.step_count for m in store.list_manifests("ep-two")] == [1, 2]
     assert store.load_latest("ep-one").step_count == 1
     assert store.load_latest("ep-two").step_count == 2
+def test_prune_unreferenced_blobs_preserves_referenced_blobs(tmp_path: Path) -> None:
+    store = ContentAddressedCheckpointStore(tmp_path)
+    c1 = _ckpt(step_count=1, reward=0.2)
+    c2 = _ckpt(step_count=2, reward=0.6)
+
+    p1 = store.put_checkpoint("ep-gc", c1)
+    p2 = store.put_checkpoint("ep-gc", c2)
+
+    # Simulate a leftover/orphaned blob file not referenced by any manifest or pointer.
+    orphan_path = tmp_path / "blobs" / ("f" * 64 + ".json")
+    orphan_path.write_text("{}", encoding="utf-8")
+
+    removed = store.prune_unreferenced_blobs()
+    assert removed == [orphan_path]
+    assert not orphan_path.exists()
+    assert (tmp_path / "blobs" / f"{p1.blob_digest}.json").exists()
+    assert (tmp_path / "blobs" / f"{p2.blob_digest}.json").exists()
