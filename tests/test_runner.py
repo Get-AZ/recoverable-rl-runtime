@@ -133,3 +133,63 @@ def test_stochastic_slip_checkpoint_resume_matches_full_run(tmp_path: Path) -> N
     assert resumed.steps_executed == full_outcome.steps_executed
     assert resumed.last_observation == full_outcome.last_observation
     assert resumed.total_reward == pytest.approx(full_outcome.total_reward)
+
+
+def test_schema_version_mismatch_raises_checkpoint_error(tmp_path: Path) -> None:
+    import json
+    from rl_runtime.errors import CheckpointError
+
+    env = GridNavEnv(width=4, height=4, max_steps=10, slip_prob=0.0)
+    outcome = EpisodeRunner(env, checkpoint_dir=tmp_path, checkpoint_every=1).run(["RIGHT"], seed=3)
+    assert outcome.last_checkpoint_path is not None
+
+    payload = json.loads(outcome.last_checkpoint_path.read_text(encoding="utf-8"))
+    payload["schema_version"] = payload["schema_version"] + 99
+    bad_ckpt = tmp_path / "bad_schema.json"
+    bad_ckpt.write_text(json.dumps(payload), encoding="utf-8")
+
+    with pytest.raises(CheckpointError):
+        EpisodeRunner(GridNavEnv(width=4, height=4, max_steps=10, slip_prob=0.0)).run(
+            ["DOWN"],
+            resume_from=bad_ckpt,
+        )
+
+
+def test_env_id_mismatch_raises_value_error(tmp_path: Path) -> None:
+    from rl_runtime.envs.inventory_coord import InventoryCoordEnv
+
+    nav_env = GridNavEnv(width=4, height=4, max_steps=10, slip_prob=0.0)
+    outcome = EpisodeRunner(nav_env, checkpoint_dir=tmp_path, checkpoint_every=1).run(["RIGHT"], seed=11)
+    assert outcome.last_checkpoint_path is not None
+
+    inv_env = InventoryCoordEnv()
+    with pytest.raises(ValueError, match="env_id"):
+        EpisodeRunner(inv_env).run([], resume_from=outcome.last_checkpoint_path)  # type: ignore[arg-type]
+
+
+def test_inventory_coord_checkpoint_resume_parity(tmp_path: Path) -> None:
+    from rl_runtime.envs.inventory_coord import InventoryCoordEnv
+
+    seed = 23
+    actions = ["RESERVE_1", "HANDOFF", "RESERVE_2", "HANDOFF"]
+
+    full = EpisodeRunner(InventoryCoordEnv()).run(actions, seed=seed)
+
+    first = EpisodeRunner(
+        InventoryCoordEnv(),
+        checkpoint_dir=tmp_path,
+        checkpoint_every=2,
+    ).run(actions[:2], seed=seed)
+    assert first.last_checkpoint_path is not None
+
+    resumed = EpisodeRunner(
+        InventoryCoordEnv(),
+        checkpoint_dir=tmp_path,
+        checkpoint_every=2,
+    ).run(actions[2:], resume_from=first.last_checkpoint_path)
+
+    assert resumed.steps_executed == full.steps_executed
+    assert resumed.last_observation == full.last_observation
+    assert resumed.total_reward == pytest.approx(full.total_reward)
+    assert resumed.terminated == full.terminated
+    assert resumed.truncated == full.truncated
