@@ -104,3 +104,30 @@ def test_manifest_listing_and_fenced_rollback(tmp_path: Path) -> None:
     )
     assert ptr.step_count == 1
     assert store.load_latest("ep-c").episode_reward == pytest.approx(0.25)
+def test_missing_blob_rejected_on_load_manifest_and_rollback(tmp_path: Path) -> None:
+    store = ContentAddressedCheckpointStore(tmp_path)
+    ckpt = _ckpt(step_count=1, reward=0.4)
+    ptr = store.put_checkpoint("ep-missing", ckpt)
+    blob_path = tmp_path / "blobs" / f"{ptr.blob_digest}.json"
+    blob_path.unlink()
+
+    with pytest.raises(CheckpointError, match="Checkpoint blob missing"):
+        store.load_manifest("ep-missing", step_count=1, lease_epoch=0)
+
+    with pytest.raises(CheckpointError, match="Checkpoint blob missing"):
+        store.rollback_to("ep-missing", step_count=1, lease_epoch=0)
+
+
+def test_multi_episode_pointer_and_manifest_isolation(tmp_path: Path) -> None:
+    store = ContentAddressedCheckpointStore(tmp_path)
+    c1 = _ckpt(step_count=1, reward=0.3)
+    c2 = _ckpt(step_count=2, reward=0.9)
+
+    store.put_checkpoint("ep-one", c1)
+    store.put_checkpoint("ep-two", c1)
+    store.put_checkpoint("ep-two", c2)
+
+    assert [m.step_count for m in store.list_manifests("ep-one")] == [1]
+    assert [m.step_count for m in store.list_manifests("ep-two")] == [1, 2]
+    assert store.load_latest("ep-one").step_count == 1
+    assert store.load_latest("ep-two").step_count == 2
