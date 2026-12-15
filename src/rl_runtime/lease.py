@@ -23,6 +23,17 @@ class EpisodeLease:
         return (ts - self.heartbeat_at) > self.lease_ttl_seconds
 
 
+
+
+@dataclass(frozen=True)
+class LeaseAuditEvent:
+    timestamp: float
+    episode_id: str
+    action: str
+    owner_id: str | None
+    lease_epoch: int
+    detail: str = ""
+
 class LeaseCoordinator:
     """In-memory single-process lease manager with fencing epochs and heartbeat checks."""
 
@@ -32,6 +43,7 @@ class LeaseCoordinator:
         self.default_ttl_seconds = float(default_ttl_seconds)
         self._leases: dict[str, EpisodeLease] = {}
 
+        self._events: list[LeaseAuditEvent] = []
     def acquire(
         self,
         episode_id: str,
@@ -52,7 +64,9 @@ class LeaseCoordinator:
                 heartbeat_at=ts,
                 lease_ttl_seconds=ttl,
             )
+            lease = lease
             self._leases[episode_id] = lease
+            self.record_event(episode_id, "acquire", owner_id=lease.owner_id, lease_epoch=lease.lease_epoch, now=ts)
             return lease
 
         if current.owner_id == owner_id and not current.is_expired(ts):
@@ -72,7 +86,9 @@ class LeaseCoordinator:
             heartbeat_at=ts,
             lease_ttl_seconds=ttl,
         )
-        self._leases[episode_id] = renewed
+        lease = renewed
+        self._leases[episode_id] = lease
+        self.record_event(episode_id, "acquire", owner_id=lease.owner_id, lease_epoch=lease.lease_epoch, now=ts)
         return renewed
 
     def heartbeat(
@@ -126,3 +142,28 @@ class LeaseCoordinator:
             )
         return lease
 
+    def record_event(
+        self,
+        episode_id: str,
+        action: str,
+        *,
+        owner_id: str | None = None,
+        lease_epoch: int = 0,
+        now: float = 0.0,
+        detail: str = "",
+    ) -> LeaseAuditEvent:
+        ev = LeaseAuditEvent(
+            timestamp=float(now),
+            episode_id=episode_id,
+            action=action,
+            owner_id=owner_id,
+            lease_epoch=int(lease_epoch),
+            detail=detail,
+        )
+        self._events.append(ev)
+        return ev
+
+    def events(self, episode_id: str | None = None) -> list[LeaseAuditEvent]:
+        if episode_id is None:
+            return list(self._events)
+        return [e for e in self._events if e.episode_id == episode_id]

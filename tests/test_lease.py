@@ -50,3 +50,13 @@ def test_heartbeat_keeps_lease_alive_until_stalled(tmp_path: Path) -> None:
     ckpt = _sample_checkpoint(step_count=1)
     with pytest.raises(CheckpointError, match="Lease expired"):
         coord.commit_checkpoint("ep-2", "worker-a", lease.lease_epoch, ckpt, tmp_path / "late.json", now=19.5)
+def test_lease_coordinator_records_audit_events() -> None:
+    coord = LeaseCoordinator(default_ttl_seconds=5.0)
+    l1 = coord.acquire("ep-audit", "w1", now=1.0)
+    coord.heartbeat("ep-audit", "w1", l1.lease_epoch, now=3.0)
+    coord.record_event("ep-audit", "rollback", owner_id="w2", lease_epoch=2, now=8.0, detail="to step 1")
+    evs = coord.events("ep-audit")
+    assert len(evs) >= 2
+    assert [e.episode_id for e in evs] == ["ep-audit"] * len(evs)
+    assert evs[-1].action == "rollback"
+    assert evs[-1].lease_epoch == 2
