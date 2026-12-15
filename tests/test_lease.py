@@ -72,3 +72,16 @@ def test_rollback_records_lease_audit_event(tmp_path) -> None:
     store.rollback_to("ep-audit-rb", step_count=1, lease_epoch=l1.lease_epoch, owner_id="w2", active_epoch=l2.lease_epoch, now=16.5)
     actions = [e.action for e in coord.events("ep-audit-rb")]
     assert "rollback" in actions
+def test_prune_manifests_records_lease_audit_event(tmp_path) -> None:
+    from rl_runtime.store import ContentAddressedCheckpointStore, make_test_checkpoint
+
+    coord = LeaseCoordinator(default_ttl_seconds=5.0)
+    store = ContentAddressedCheckpointStore(tmp_path, coordinator=coord)
+    lease = coord.acquire("ep-audit-prune", "w1", now=10.0)
+    store.put_checkpoint("ep-audit-prune", make_test_checkpoint(1), owner_id="w1", lease_epoch=lease.lease_epoch, now=10.1)
+    store.put_checkpoint("ep-audit-prune", make_test_checkpoint(2), owner_id="w1", lease_epoch=lease.lease_epoch, now=10.2)
+    store.put_checkpoint("ep-audit-prune", make_test_checkpoint(3), owner_id="w1", lease_epoch=lease.lease_epoch, now=10.3)
+    removed = store.prune_manifests("ep-audit-prune", keep_last=1)
+    assert len(removed) == 2
+    actions = [e.action for e in coord.events("ep-audit-prune")]
+    assert "prune_manifests" in actions

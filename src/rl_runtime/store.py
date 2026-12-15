@@ -254,6 +254,8 @@ class ContentAddressedCheckpointStore:
                     m_path.unlink()
                     removed.append(m_path)
         removed.sort()
+        if self.coordinator is not None and removed:
+            self.coordinator.record_event(episode_id, "prune_manifests", owner_id=None, lease_epoch=0, now=0.0, detail=f"removed={len(removed)}")
         return removed
 
 
