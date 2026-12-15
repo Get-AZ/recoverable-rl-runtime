@@ -1,0 +1,52 @@
+from pathlib import Path
+
+import pytest
+
+from rl_runtime.checkpoint import build_checkpoint, load_checkpoint
+from rl_runtime.errors import CheckpointError
+from rl_runtime.lease import LeaseCoordinator
+
+
+def _sample_checkpoint(step_count: int = 2):
+    return build_checkpoint(
+        env_id="grid_nav_v1",
+        seed=11,
+        step_count=step_count,
+        episode_reward=0.5,
+        done=False,
+        env_state={"pos": [1, 1], "steps": step_count},
+        rng_state={"version": 3, "state": [0] * 624 + [624], "gauss_next": None},
+    )
+
+
+def test_lease_takeover_increments_epoch_and_rejects_stale_commit(tmp_path: Path) -> None:
+    coord = LeaseCoordinator(default_ttl_seconds=10.0)
+    w1 = coord.acquire("ep-1", "worker-a", now=100.0)
+    assert w1.lease_epoch == 1
+
+    with pytest.raises(CheckpointError, match="active lease"):
+        coord.acquire("ep-1", "worker-b", now=105.0)
+
+    w2 = coord.acquire("ep-1", "worker-b", now=111.0)
+    assert w2.lease_epoch == 2
+    assert w2.owner_id == "worker-b"
+
+    ckpt = _sample_checkpoint(step_count=3)
+    with pytest.raises(CheckpointError, match="Stale lease fencing token"):
+        coord.commit_checkpoint("ep-1", "worker-a", w1.lease_epoch, ckpt, tmp_path / "stale.json", now=112.0)
+
+    saved = coord.commit_checkpoint("ep-1", "worker-b", w2.lease_epoch, ckpt, tmp_path / "valid.json", now=112.0)
+    loaded = load_checkpoint(saved)
+    assert loaded.step_count == 3
+
+
+def test_heartbeat_keeps_lease_alive_until_stalled(tmp_path: Path) -> None:
+    coord = LeaseCoordinator(default_ttl_seconds=5.0)
+    lease = coord.acquire("ep-2", "worker-a", now=10.0)
+
+    lease = coord.heartbeat("ep-2", "worker-a", lease.lease_epoch, now=14.0)
+    assert not lease.is_expired(now=18.5)
+
+    ckpt = _sample_checkpoint(step_count=1)
+    with pytest.raises(CheckpointError, match="Lease expired"):
+        coord.commit_checkpoint("ep-2", "worker-a", lease.lease_epoch, ckpt, tmp_path / "late.json", now=19.5)
