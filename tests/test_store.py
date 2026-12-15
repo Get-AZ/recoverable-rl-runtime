@@ -1,0 +1,71 @@
+from pathlib import Path
+
+import pytest
+
+from rl_runtime.checkpoint import build_checkpoint
+from rl_runtime.errors import CheckpointError
+from rl_runtime.lease import LeaseCoordinator
+from rl_runtime.store import ContentAddressedCheckpointStore
+
+
+def _ckpt(step_count: int, reward: float = 0.5):
+    return build_checkpoint(
+        env_id="grid_nav_v1",
+        seed=17,
+        step_count=step_count,
+        episode_reward=reward,
+        done=False,
+        env_state={"pos": [step_count, 1], "steps": step_count},
+        rng_state={"version": 3, "state": [0] * 624 + [624], "gauss_next": None},
+    )
+
+
+def test_content_addressed_dedup_and_latest_pointer(tmp_path: Path) -> None:
+    store = ContentAddressedCheckpointStore(tmp_path)
+    c1 = _ckpt(step_count=1, reward=0.2)
+    c1_dup = _ckpt(step_count=1, reward=0.2)
+
+    p1 = store.put_checkpoint("ep-a", c1)
+    p1_again = store.put_checkpoint("ep-a", c1_dup)
+    assert p1.blob_digest == p1_again.blob_digest
+    assert len(list((tmp_path / "blobs").glob("*.json"))) == 1
+
+    c2 = _ckpt(step_count=2, reward=0.7)
+    p2 = store.put_checkpoint("ep-a", c2)
+    assert p2.blob_digest != p1.blob_digest
+
+    latest = store.load_latest("ep-a")
+    assert latest.step_count == 2
+    assert latest.episode_reward == pytest.approx(0.7)
+
+
+def test_fenced_store_rejects_stale_epoch_and_updates_on_takeover(tmp_path: Path) -> None:
+    coord = LeaseCoordinator(default_ttl_seconds=10.0)
+    store = ContentAddressedCheckpointStore(tmp_path, coordinator=coord)
+
+    w1 = coord.acquire("ep-b", "worker-1", now=50.0)
+    store.put_checkpoint("ep-b", _ckpt(step_count=1), owner_id="worker-1", lease_epoch=w1.lease_epoch, now=51.0)
+
+    w2 = coord.acquire("ep-b", "worker-2", now=62.0)
+    assert w2.lease_epoch == 2
+
+    with pytest.raises(CheckpointError, match="Stale lease fencing token"):
+        store.put_checkpoint(
+            "ep-b",
+            _ckpt(step_count=2),
+            owner_id="worker-1",
+            lease_epoch=w1.lease_epoch,
+            now=63.0,
+        )
+
+    store.put_checkpoint(
+        "ep-b",
+        _ckpt(step_count=2, reward=1.25),
+        owner_id="worker-2",
+        lease_epoch=w2.lease_epoch,
+        now=63.0,
+    )
+    latest = store.load_latest("ep-b")
+    assert latest.step_count == 2
+    assert latest.episode_reward == pytest.approx(1.25)
+
