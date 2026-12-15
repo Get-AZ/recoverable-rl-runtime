@@ -1,0 +1,21 @@
+# Recoverable RL Environment SDK & Runtime
+
+A deterministic Python environment SDK and single-worker episode runner with schema-versioned checkpoints, checksum integrity verification, explicit failure classification, and forced-restart trajectory replay.
+
+## Quickstart
+
+Run from `C:\Users\hiw\Desktop\recoverable-rl-runtime` inside `.venv`:
+
+- Install editable: `pip install -e ".[dev]"`
+- Run tests: `pytest -q`
+
+## Project Layout
+
+- `src/rl_runtime/types.py` - `StepResult`, `Checkpoint`, `ReplayMode`, and `RecoverableEnv` protocol.
+- `src/rl_runtime/errors.py` - `InfraError`, `CheckpointError`, and `InvalidObservationError`.
+- `src/rl_runtime/checkpoint.py` - Atomic checkpoint writes, SHA-256 checksums, and schema checks.
+- `src/rl_runtime/runner.py` - `EpisodeRunner` and `EpisodeOutcome` with retries, validation, and resume.
+- `src/rl_runtime/envs/grid_nav.py` - Deterministic grid navigation with seeded slip probability.
+- `src/rl_runtime/envs/inventory_coord.py` - Two-agent (`picker` / `allocator`) inventory coordination.
+- `docs/api-and-replay-guarantees.md` - SDK contracts, replay provenance, and failure rules.
+- `tests/` - Tests for environments, failure taxonomy, and forced-restart replay.\n
