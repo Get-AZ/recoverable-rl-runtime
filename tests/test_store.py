@@ -69,3 +69,38 @@ def test_fenced_store_rejects_stale_epoch_and_updates_on_takeover(tmp_path: Path
     assert latest.step_count == 2
     assert latest.episode_reward == pytest.approx(1.25)
 
+
+def test_manifest_listing_and_fenced_rollback(tmp_path: Path) -> None:
+    coord = LeaseCoordinator(default_ttl_seconds=10.0)
+    store = ContentAddressedCheckpointStore(tmp_path, coordinator=coord)
+
+    w1 = coord.acquire("ep-c", "worker-1", now=10.0)
+    store.put_checkpoint("ep-c", _ckpt(step_count=1, reward=0.25), owner_id="worker-1", lease_epoch=w1.lease_epoch, now=11.0)
+    store.put_checkpoint("ep-c", _ckpt(step_count=2, reward=0.75), owner_id="worker-1", lease_epoch=w1.lease_epoch, now=12.0)
+
+    manifests = store.list_manifests("ep-c")
+    assert [m.step_count for m in manifests] == [1, 2]
+
+    ckpt_step1 = store.load_manifest("ep-c", step_count=1, lease_epoch=1)
+    assert ckpt_step1.episode_reward == pytest.approx(0.25)
+
+    with pytest.raises(CheckpointError, match="Stale lease fencing token"):
+        store.rollback_to(
+            "ep-c",
+            step_count=1,
+            lease_epoch=1,
+            owner_id="stale-worker",
+            active_epoch=1,
+            now=13.0,
+        )
+
+    ptr = store.rollback_to(
+        "ep-c",
+        step_count=1,
+        lease_epoch=1,
+        owner_id="worker-1",
+        active_epoch=w1.lease_epoch,
+        now=13.0,
+    )
+    assert ptr.step_count == 1
+    assert store.load_latest("ep-c").episode_reward == pytest.approx(0.25)

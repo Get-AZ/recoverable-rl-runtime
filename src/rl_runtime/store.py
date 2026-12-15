@@ -20,6 +20,15 @@ class CheckpointPointer:
     manifest_path: str
 
 
+@dataclass(frozen=True)
+class CheckpointManifest:
+    episode_id: str
+    step_count: int
+    lease_epoch: int
+    blob_digest: str
+    manifest_path: str
+
+
 class ContentAddressedCheckpointStore:
     """Content-addressed checkpoint store with step manifests and fenced latest pointers."""
 
@@ -59,6 +68,19 @@ class ContentAddressedCheckpointStore:
         tmp_path = target_path.with_suffix(f"{target_path.suffix}.tmp")
         tmp_path.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         tmp_path.replace(target_path)
+
+    def _write_pointer(self, pointer: CheckpointPointer) -> None:
+        pointer_path = self.pointers_dir / f"{pointer.episode_id}.json"
+        self._atomic_write_json(
+            pointer_path,
+            {
+                "episode_id": pointer.episode_id,
+                "step_count": pointer.step_count,
+                "lease_epoch": pointer.lease_epoch,
+                "blob_digest": pointer.blob_digest,
+                "manifest_path": pointer.manifest_path,
+            },
+        )
 
     def put_checkpoint(
         self,
@@ -104,17 +126,89 @@ class ContentAddressedCheckpointStore:
             blob_digest=digest,
             manifest_path=str(manifest_path),
         )
-        pointer_path = self.pointers_dir / f"{episode_id}.json"
-        self._atomic_write_json(
-            pointer_path,
-            {
-                "episode_id": pointer.episode_id,
-                "step_count": pointer.step_count,
-                "lease_epoch": pointer.lease_epoch,
-                "blob_digest": pointer.blob_digest,
-                "manifest_path": pointer.manifest_path,
-            },
+        self._write_pointer(pointer)
+        return pointer
+
+    def list_manifests(self, episode_id: str) -> list[CheckpointManifest]:
+        ep_dir = self.manifests_dir / episode_id
+        if not ep_dir.exists():
+            return []
+        entries: list[CheckpointManifest] = []
+        for path in ep_dir.glob("*.json"):
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            digest = raw.get("blob_digest")
+            if not isinstance(digest, str) or not digest:
+                raise CheckpointError(f"Invalid blob_digest in manifest {path}")
+            entries.append(
+                CheckpointManifest(
+                    episode_id=episode_id,
+                    step_count=int(raw["step_count"]),
+                    lease_epoch=int(raw["lease_epoch"]),
+                    blob_digest=digest,
+                    manifest_path=str(path),
+                )
+            )
+        entries.sort(key=lambda m: (m.step_count, m.lease_epoch, m.manifest_path))
+        return entries
+
+    def _resolve_manifest(
+        self,
+        episode_id: str,
+        *,
+        step_count: int,
+        lease_epoch: int | None = None,
+    ) -> CheckpointManifest:
+        matches = [m for m in self.list_manifests(episode_id) if m.step_count == step_count]
+        if lease_epoch is not None:
+            matches = [m for m in matches if m.lease_epoch == lease_epoch]
+        if not matches:
+            raise CheckpointError(f"No manifest found for episode {episode_id!r} at step={step_count}, epoch={lease_epoch}")
+        return matches[-1]
+
+    def load_manifest(
+        self,
+        episode_id: str,
+        *,
+        step_count: int,
+        lease_epoch: int | None = None,
+    ) -> Checkpoint:
+        manifest = self._resolve_manifest(episode_id, step_count=step_count, lease_epoch=lease_epoch)
+        blob_path = self.blobs_dir / f"{manifest.blob_digest}.json"
+        if not blob_path.exists():
+            raise CheckpointError(f"Checkpoint blob missing for digest {manifest.blob_digest!r}")
+        return load_checkpoint(blob_path)
+
+    def rollback_to(
+        self,
+        episode_id: str,
+        *,
+        step_count: int,
+        lease_epoch: int | None = None,
+        owner_id: str | None = None,
+        active_epoch: int | None = None,
+        now: float | None = None,
+    ) -> CheckpointPointer:
+        if self.coordinator is not None:
+            if owner_id is None or active_epoch is None:
+                raise CheckpointError("owner_id and active_epoch are required when a LeaseCoordinator is configured")
+            ts = 0.0 if now is None else now
+            self.coordinator._validate_holder(episode_id, owner_id, active_epoch, now=ts)
+
+        manifest = self._resolve_manifest(episode_id, step_count=step_count, lease_epoch=lease_epoch)
+        blob_path = self.blobs_dir / f"{manifest.blob_digest}.json"
+        if not blob_path.exists():
+            raise CheckpointError(f"Checkpoint blob missing for digest {manifest.blob_digest!r}")
+        # Validate checksum and schema before advancing pointer.
+        load_checkpoint(blob_path)
+
+        pointer = CheckpointPointer(
+            episode_id=episode_id,
+            step_count=manifest.step_count,
+            lease_epoch=manifest.lease_epoch,
+            blob_digest=manifest.blob_digest,
+            manifest_path=manifest.manifest_path,
         )
+        self._write_pointer(pointer)
         return pointer
 
     def load_latest(self, episode_id: str) -> Checkpoint:
