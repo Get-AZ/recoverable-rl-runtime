@@ -1,5 +1,7 @@
 # Recoverable RL Environment SDK & Runtime
 
+[![CI](https://github.com/Get-AZ/recoverable-rl-runtime/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/Get-AZ/recoverable-rl-runtime/actions/workflows/ci.yml)
+
 A deterministic Python environment SDK and single-worker episode runner with schema-versioned checkpoints, checksum integrity verification, explicit failure classification, and forced-restart trajectory replay.
 
 ## Quickstart
