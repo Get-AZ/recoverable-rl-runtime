@@ -165,6 +165,17 @@ class ContentAddressedCheckpointStore:
             raise CheckpointError(f"No manifest found for episode {episode_id!r} at step={step_count}, epoch={lease_epoch}")
         return matches[-1]
 
+    def _load_verified_blob(self, blob_path: Path, expected_digest: str) -> Checkpoint:
+        if not blob_path.exists():
+            raise CheckpointError(f"Checkpoint blob missing for digest {expected_digest!r}")
+        ckpt = load_checkpoint(blob_path)
+        actual_digest = self.compute_digest(ckpt)
+        if actual_digest != expected_digest:
+            raise CheckpointError(
+                f"Checkpoint blob digest mismatch for {expected_digest!r}: got {actual_digest!r}"
+            )
+        return ckpt
+
     def load_manifest(
         self,
         episode_id: str,
@@ -174,9 +185,7 @@ class ContentAddressedCheckpointStore:
     ) -> Checkpoint:
         manifest = self._resolve_manifest(episode_id, step_count=step_count, lease_epoch=lease_epoch)
         blob_path = self.blobs_dir / f"{manifest.blob_digest}.json"
-        if not blob_path.exists():
-            raise CheckpointError(f"Checkpoint blob missing for digest {manifest.blob_digest!r}")
-        return load_checkpoint(blob_path)
+        return self._load_verified_blob(blob_path, manifest.blob_digest)
 
     def rollback_to(
         self,
@@ -196,10 +205,8 @@ class ContentAddressedCheckpointStore:
 
         manifest = self._resolve_manifest(episode_id, step_count=step_count, lease_epoch=lease_epoch)
         blob_path = self.blobs_dir / f"{manifest.blob_digest}.json"
-        if not blob_path.exists():
-            raise CheckpointError(f"Checkpoint blob missing for digest {manifest.blob_digest!r}")
-        # Validate checksum and schema before advancing pointer.
-        load_checkpoint(blob_path)
+        # Validate blob presence, checksum, schema, and digest before advancing pointer.
+        self._load_verified_blob(blob_path, manifest.blob_digest)
 
         pointer = CheckpointPointer(
             episode_id=episode_id,
@@ -222,9 +229,7 @@ class ContentAddressedCheckpointStore:
         if not isinstance(digest, str) or not digest:
             raise CheckpointError(f"Invalid blob_digest in pointer for episode {episode_id!r}")
         blob_path = self.blobs_dir / f"{digest}.json"
-        if not blob_path.exists():
-            raise CheckpointError(f"Checkpoint blob missing for digest {digest!r}")
-        return load_checkpoint(blob_path)
+        return self._load_verified_blob(blob_path, digest)
 
 
     def prune_manifests(self, episode_id: str, *, keep_last: int = 2) -> list[Path]:
