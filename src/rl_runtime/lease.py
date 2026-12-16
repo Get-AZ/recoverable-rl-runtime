@@ -117,6 +117,14 @@ class LeaseCoordinator:
         ts = time.monotonic() if now is None else now
         self._validate_holder(episode_id, owner_id, lease_epoch, now=ts)
         save_checkpoint(checkpoint, target_path)
+        self.record_event(
+            episode_id,
+            "commit",
+            owner_id=owner_id,
+            lease_epoch=lease_epoch,
+            now=ts,
+            detail=f"step={checkpoint.step_count}",
+        )
         return target_path
 
     def _validate_holder(
@@ -163,7 +171,15 @@ class LeaseCoordinator:
         self._events.append(ev)
         return ev
 
-    def events(self, episode_id: str | None = None) -> list[LeaseAuditEvent]:
-        if episode_id is None:
-            return list(self._events)
-        return [e for e in self._events if e.episode_id == episode_id]
+    def events(
+        self,
+        episode_id: str | None = None,
+        *,
+        action: str | None = None,
+    ) -> list[LeaseAuditEvent]:
+        out = list(self._events)
+        if episode_id is not None:
+            out = [e for e in out if e.episode_id == episode_id]
+        if action is not None:
+            out = [e for e in out if e.action == action]
+        return out
