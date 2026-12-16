@@ -242,10 +242,14 @@ class ContentAddressedCheckpointStore:
         protected_paths: set[str] = set()
         pointer_path = self.pointers_dir / f"{episode_id}.json"
         if pointer_path.exists():
-            ptr_raw = json.loads(pointer_path.read_text(encoding="utf-8"))
-            ptr_manifest = ptr_raw.get("manifest_path")
-            if isinstance(ptr_manifest, str) and ptr_manifest:
-                protected_paths.add(ptr_manifest)
+            try:
+                ptr_raw = json.loads(pointer_path.read_text(encoding="utf-8"))
+            except json.JSONDecodeError:
+                ptr_raw = {}
+            if isinstance(ptr_raw, dict):
+                ptr_manifest = ptr_raw.get("manifest_path")
+                if isinstance(ptr_manifest, str) and ptr_manifest:
+                    protected_paths.add(ptr_manifest)
 
         kept_recent = manifests[-keep_last:] if keep_last > 0 else []
         for m in kept_recent:
@@ -273,18 +277,22 @@ class ContentAddressedCheckpointStore:
             eps.add("global")
         return sorted(eps)
 
+    def _collect_digest_from_json(self, path: Path, out: set[str]) -> None:
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            return
+        if isinstance(raw, dict):
+            digest = raw.get("blob_digest")
+            if isinstance(digest, str) and digest:
+                out.add(digest)
+
     def prune_unreferenced_blobs(self) -> list[Path]:
         referenced: set[str] = set()
         for path in self.manifests_dir.glob("*/*.json"):
-            raw = json.loads(path.read_text(encoding="utf-8"))
-            digest = raw.get("blob_digest")
-            if isinstance(digest, str) and digest:
-                referenced.add(digest)
+            self._collect_digest_from_json(path, referenced)
         for path in self.pointers_dir.glob("*.json"):
-            raw = json.loads(path.read_text(encoding="utf-8"))
-            digest = raw.get("blob_digest")
-            if isinstance(digest, str) and digest:
-                referenced.add(digest)
+            self._collect_digest_from_json(path, referenced)
 
         removed: list[Path] = []
         for blob_path in sorted(self.blobs_dir.glob("*.json")):
