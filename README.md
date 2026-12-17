@@ -33,3 +33,5 @@ Run from `C:\Users\hiw\Desktop\recoverable-rl-runtime` inside `.venv`:
 - **Manifest retention & blob GC (`ContentAddressedCheckpointStore`):** `prune_manifests(episode_id, keep_last=...)` trims older manifests while keeping active `latest` pointer targets intact; `prune_unreferenced_blobs()` deletes unreferenced blobs under `blobs/`.
 - **Lease audit history (`LeaseCoordinator`):** `events(episode_id=...)` and `record_event(...)` track `LeaseAuditEvent` records across lease acquisitions, renewals, rollbacks, and custom actions.
 - **Continuous integration (`.github/workflows/ci.yml`):** Runs `pytest -q` on pushes and pull requests to `master` across Python `3.11`, `3.12`, and `3.13`.
+- API design and quickstart: `docs/api-design-and-quickstart.md`
+- Environment migration and developer handoff: `docs/migration-and-handoff.md`
