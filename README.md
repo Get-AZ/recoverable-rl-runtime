@@ -37,3 +37,5 @@ Run from `C:\Users\hiw\Desktop\recoverable-rl-runtime` inside `.venv`:
 - **Continuous integration (`.github/workflows/ci.yml`):** Runs `pytest -q` on pushes and pull requests to `master` across Python `3.11`, `3.12`, and `3.13`.
 - API design and quickstart: `docs/api-design-and-quickstart.md`
 - Environment migration and developer handoff: `docs/migration-and-handoff.md`
+
+- [Interview & Architecture Q&A](docs/interview-and-architecture-qa.md)
