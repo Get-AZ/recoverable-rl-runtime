@@ -86,3 +86,19 @@ Thirty technical interview and system-design questions grounded in `recoverable-
 
 25. **How do you keep CI trustworthy across refactors?**  
    Require a clean working tree, zero stray edits like `tests/test_runner.py`, and full `pytest` runs before tagging.
+## Production Hardening & Scaling
+
+26. **How do you prevent concurrent GC from racing with active writers?**  
+    Acquire a store-level or episode-scoped lock or run mark-and-sweep against a consistent snapshot of active manifest digests.
+
+27. **What makes a rollback audit trail trustworthy?**  
+    Recording the prior pointer, target `step_count`, authorized `owner_id`, `lease_epoch`, and timestamp in an append-only history.
+
+28. **How do you diagnose a test-only flakiness vs. a runtime bug?**  
+    Reproduce with fixed seeds and isolated `tmp_path` stores; inspect whether failure occurs in `store.py` invariants or fixture setup.
+
+29. **When should you cut a minor release (`v0.3.0`) vs. patch (`v0.2.x`)?**  
+    Use minor bumps for additive APIs, new environments, or breaking schema changes; keep patches for tests, docs, and bug fixes.
+
+30. **What is the fastest way to onboard a reviewer to this repo?**  
+    Start at `assets/cover-banner.svg` and `README.md`, read `docs/api-design-and-quickstart.md`, then run `pytest -q` and inspect `tests/test_end_to_end_recovery_smoke.py`.
